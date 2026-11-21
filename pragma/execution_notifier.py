@@ -141,7 +141,7 @@ def send_telegram_alert(message_html: str, bot_token: str | None = None, chat_id
     req = urllib.request.Request(url, data=data, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status == 200
+            return resp.status == 200 and json.loads(resp.read()).get("ok") is True
     except Exception as exc:
         print(f"[Notifier Warning] Telegram bildirim hatası: {exc}", flush=True)
         return False
@@ -150,10 +150,12 @@ def send_telegram_alert(message_html: str, bot_token: str | None = None, chat_id
 class ExecutionNotifier:
     """Manages signal deduplication and dispatch across Console & Telegram."""
 
-    def __init__(self, bot_token: str | None = None, chat_id: str | None = None):
+    def __init__(self, bot_token: str | None = None, chat_id: str | None = None, delivery_log=None):
         self.deduplicator = SignalDeduplicator()
         self.bot_token = bot_token
         self.chat_id = chat_id
+        from pathlib import Path
+        self.delivery_log = Path(delivery_log) if delivery_log is not None else Path(__file__).resolve().parents[1] / "artifacts" / "telegram_delivery.jsonl"
 
     def notify(self, signal: OrderFlowSignal, scoreboard: str | None = None) -> bool:
         """Deduplicate and notify. Returns True if signal was newly dispatched."""
@@ -169,4 +171,16 @@ class ExecutionNotifier:
         sent = send_telegram_alert(tg_html, self.bot_token, self.chat_id)
         if sent:
             print(f"[Notifier] Telegram bildirimi iletildi -> {signal.symbol} {signal.side}")
-        return True
+        else:
+            key = (signal.symbol.upper(), signal.timeframe.upper(), str(signal.bar_time))
+            self.deduplicator._seen.discard(key)
+            if key in self.deduplicator._order:
+                self.deduplicator._order.remove(key)
+        from pathlib import Path
+        audit = self.delivery_log
+        audit.parent.mkdir(parents=True, exist_ok=True)
+        with audit.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(),
+                "symbol": signal.symbol, "bar_time": str(signal.bar_time),
+                "delivered": bool(sent)}) + "\n")
+        return sent

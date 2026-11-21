@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Sequence
 
 DEFAULT_CANDIDATE_PATHS: tuple[Path, ...] = (
+    Path(r"C:\Users\piard\.gemini\antigravity\scratch\Begonya\shared\macro_bias_gate.json"),
     Path(r"C:\Users\piard\Desktop\Begonya00\macro_engine\gateways\macro_bias_gate.json"),
     Path(r"C:\Users\piard\Desktop\Begonya00\shared\macro_bias_gate.json"),
     Path("artifacts/macro_bias_gate.json"),
@@ -51,7 +52,7 @@ class MacroBiasDecision:
 
     @property
     def is_executable(self) -> bool:
-        return self.direction in (1, -1) and self.allowed_side is not None
+        return self.direction in (1, -1, 2) and self.allowed_side is not None
 
 
 def find_macro_bias_file(candidates: Sequence[Path] | None = None) -> Path | None:
@@ -169,6 +170,18 @@ def read_macro_bias(symbol: str, path: Path | str | None = None) -> MacroBiasDec
             timestamp=ts,
             reason="SHORT_ONLY macro alignment confirmed",
         )
+    elif raw_gate in ("NEUTRAL_RANGE", "RANGE", "BALANCED"):
+        # Mean-reversion orderflow setups at range extremes are permitted
+        return MacroBiasDecision(
+            symbol=norm_symbol,
+            direction=2,
+            raw_gate=raw_gate,
+            allowed_side="BOTH",
+            capital_preservation_mode=False,
+            gate_file=str(resolved_path),
+            timestamp=ts,
+            reason="NEUTRAL_RANGE mean-reversion allowed at confirmed POI boundaries",
+        )
     else:
         return MacroBiasDecision(
             symbol=norm_symbol,
@@ -187,4 +200,4 @@ def is_macro_aligned(symbol: str, side: str, path: Path | str | None = None) -> 
     decision = read_macro_bias(symbol, path=path)
     if not decision.is_executable:
         return False
-    return decision.allowed_side == side.upper()
+    return decision.allowed_side in (side.upper(), "BOTH")

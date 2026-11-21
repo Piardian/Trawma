@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import pandas as pd
+from .clock_alignment import observed_offset_seconds, normalize_reported_frame
 
 
 class MT5DataError(RuntimeError):
@@ -78,9 +79,21 @@ class MT5DataClient:
         self._initialized_here = False
 
     def connect(self) -> None:
-        if self.mt5.terminal_info() is not None:
+        acct_fn = getattr(self.mt5, "account_info", None)
+        if self.mt5.terminal_info() is not None and (acct_fn is None or acct_fn() is not None):
             return
-        if not self.mt5.initialize():
+        import os
+        ok = self.mt5.initialize()
+        if not ok:
+            for candidate in (
+                r"C:\Program Files\Five Percent Online MetaTrader 5\terminal64.exe",
+                r"C:\Program Files\MetaTrader 5\terminal64.exe",
+            ):
+                if os.path.exists(candidate):
+                    ok = self.mt5.initialize(path=candidate)
+                    if ok:
+                        break
+        if not ok:
             raise MT5DataError(f"MT5 initialize failed: {self.mt5.last_error()}")
         self._initialized_here = True
 
@@ -140,8 +153,9 @@ class MT5DataClient:
         self.connect()
         if not self.mt5.symbol_select(symbol, True):
             raise MT5DataError(f"Cannot select symbol {symbol!r}: {self.mt5.last_error()}")
-        raw = self.mt5.copy_rates_from_pos(symbol, self._timeframe(timeframe), 0, count)
-        return self._normalize_rates(raw)
+        offset = observed_offset_seconds(self.mt5)
+        raw = self.mt5.copy_rates_from_pos(symbol, self._timeframe(timeframe), 1, count)
+        return normalize_reported_frame(self._normalize_rates(raw), offset)
 
     def rates_from(self, symbol: str, timeframe: str, start: datetime,
                    count: int) -> pd.DataFrame:
@@ -151,10 +165,11 @@ class MT5DataClient:
         self.connect()
         if not self.mt5.symbol_select(symbol, True):
             raise MT5DataError(f"Cannot select symbol {symbol!r}")
+        offset = observed_offset_seconds(self.mt5)
         raw = self.mt5.copy_rates_from(
-            symbol, self._timeframe(timeframe), start.astimezone(timezone.utc), count
+            symbol, self._timeframe(timeframe), start.astimezone(timezone.utc) + timedelta(seconds=offset), count
         )
-        return self._normalize_rates(raw)
+        return normalize_reported_frame(self._normalize_rates(raw), offset)
 
     def ticks_from(self, symbol: str, start: datetime, count: int = 10000) -> pd.DataFrame:
         """Fetch raw ticks from a UTC-aware start time."""
@@ -165,8 +180,9 @@ class MT5DataClient:
         self.connect()
         if not self.mt5.symbol_select(symbol, True):
             raise MT5DataError(f"Cannot select symbol {symbol!r}")
+        offset = observed_offset_seconds(self.mt5)
         raw = self.mt5.copy_ticks_from(
-            symbol, start.astimezone(timezone.utc), count, self.mt5.COPY_TICKS_ALL
+            symbol, start.astimezone(timezone.utc) + timedelta(seconds=offset), count, self.mt5.COPY_TICKS_ALL
         )
         if raw is None or len(raw) == 0:
             raise MT5DataError(f"No ticks returned for {symbol}: {self.mt5.last_error()}")
@@ -174,7 +190,7 @@ class MT5DataClient:
         time_col = "time_msc" if "time_msc" in frame.columns else "time"
         unit = "ms" if time_col == "time_msc" else "s"
         frame["time"] = pd.to_datetime(frame[time_col], unit=unit, utc=True)
-        return frame.set_index("time").sort_index()
+        return normalize_reported_frame(frame.set_index("time").sort_index(), offset)
 
     @staticmethod
     def tick_price_histogram(

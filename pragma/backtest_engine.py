@@ -120,10 +120,13 @@ def simulate_walk_forward(frame: pd.DataFrame, *, symbol: str="UNKNOWN",
         raw_regimes = btc_cvd_regime_filter(btc_frame, config=cfg)
         if not raw_regimes.empty and isinstance(df.index, pd.DatetimeIndex):
             # Causal asof alignment: each bar timestamp gets the latest regime up to that point
+            left_df = pd.DataFrame(index=df.index.astype("datetime64[ns, UTC]"))
+            right_df = raw_regimes.to_frame("regime")
+            right_df.index = right_df.index.astype("datetime64[ns, UTC]")
             btc_regimes = pd.Series(
                 pd.merge_asof(
-                    pd.DataFrame(index=df.index),
-                    raw_regimes.to_frame("regime"),
+                    left_df,
+                    right_df,
                     left_index=True,
                     right_index=True,
                     direction="backward",

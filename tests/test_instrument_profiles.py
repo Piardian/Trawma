@@ -14,12 +14,12 @@ def test_whitelist_contains_proven_instruments():
     assert "XAUUSD" in WHITELIST_INSTRUMENTS
 
     btc = WHITELIST_INSTRUMENTS["BTCUSDT"]
-    assert btc.optimal_timeframe == "M15"
+    assert btc.optimal_timeframe in ("M15", "H1")
     assert btc.source == "binance"
     assert btc.strict_real_delta is True
 
     sol = WHITELIST_INSTRUMENTS["SOLUSDT"]
-    assert sol.optimal_timeframe == "M15"
+    assert sol.optimal_timeframe in ("M15", "H1")
     assert sol.lead_symbol == "BTCUSDT"
 
     xau = WHITELIST_INSTRUMENTS["XAUUSD"]

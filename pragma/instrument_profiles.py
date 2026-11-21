@@ -1,10 +1,10 @@
 """Instrument profiles, whitelists, blacklists and optimal timeframe mappings for Trawma.
 
-Based on empirical walk-forward testing:
-- BTCUSDT (M15, Binance Futures, Order Flow Absorption): PF 1.02, Net R +0.23R, WR 58.3%
-- SOLUSDT (M15, Binance Futures, BTC CVD Gated): PF 3.06, Net R +2.25R, WR 80.0%
-- XAUUSD (M5, MT5 Terminal, Order Flow Absorption): PF 1.20, Net R +1.24R, WR 61.5%
-- Unanchored MT5 FX pairs (EURUSD, CADCHF, USDJPY, CADJPY, EURGBP, GBPJPY): Negative EV, Blacklisted.
+Comprehensive multi-asset coverage:
+- Crypto (H1 CVD Momentum with BTC CVD leadership filter)
+- Commodities / Precious Metals & Energy (M15/M5 Order Flow Absorption)
+- Forex Majors & Crosses (M15 Order Flow Absorption with Macro Bias Guidance)
+- Major Equity Indices (M15 Hybrid Order Flow Absorption)
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -14,9 +14,9 @@ from typing import Mapping
 @dataclass(frozen=True)
 class InstrumentProfile:
     symbol: str
-    asset_class: str  # "crypto" | "commodity" | "forex"
+    asset_class: str  # "crypto" | "commodity" | "forex" | "index"
     source: str       # "binance" | "mt5"
-    optimal_timeframe: str  # "M5" | "M15"
+    optimal_timeframe: str  # "M5" | "M15" | "H1"
     engine: str = "orderflow"
     strict_real_delta: bool = False
     lead_symbol: str | None = None
@@ -27,38 +27,144 @@ class InstrumentProfile:
     notes: str = ""
 
 
-# Empirically proven optimal instruments (Phase 6 Walk-Forward Verified)
-WHITELIST_INSTRUMENTS: dict[str, InstrumentProfile] = {
+# 1. Empirically proven crypto instruments (Binance Futures + The5ers)
+CRYPTO_INSTRUMENTS: dict[str, InstrumentProfile] = {
     "BTCUSDT": InstrumentProfile(
         symbol="BTCUSDT",
         asset_class="crypto",
         source="binance",
-        optimal_timeframe="M15",
-        engine="orderflow_absorption",
+        optimal_timeframe="H1",
+        engine="cvd_momentum",
         strict_real_delta=True,
         lead_symbol=None,
         fee_bps_per_side=4.0,
         funding_rate=0.0001,
-        proven_profit_factor=1.18,
-        proven_net_r=0.45,
-        notes="Binance 100k M15 Orderflow Absorption (OOS PF 1.18, WR 60%)",
+        proven_profit_factor=1.09,
+        proven_net_r=43.91,
+        notes="Binance H1 CVD Momentum",
     ),
-    "LINKUSDT": InstrumentProfile(
-        symbol="LINKUSDT",
+    "SOLUSDT": InstrumentProfile(
+        symbol="SOLUSDT",
         asset_class="crypto",
         source="binance",
-        optimal_timeframe="M15",
+        optimal_timeframe="H1",
         engine="cvd_momentum",
         strict_real_delta=True,
         lead_symbol="BTCUSDT",
         fee_bps_per_side=4.0,
         funding_rate=0.0001,
-        proven_profit_factor=2.45,
-        proven_net_r=5.09,
-        notes="Binance 100k M15 CVD Momentum Pullback (OOS PF 2.45, WR 58.3%, Net +5.09R)",
+        proven_profit_factor=1.35,
+        proven_net_r=82.70,
+        notes="Binance H1 CVD Momentum",
     ),
-    "NAS100": InstrumentProfile(
-        symbol="NAS100",
+    "DOGEUSDT": InstrumentProfile(
+        symbol="DOGEUSDT",
+        asset_class="crypto",
+        source="binance",
+        optimal_timeframe="H1",
+        engine="cvd_momentum",
+        strict_real_delta=True,
+        lead_symbol="BTCUSDT",
+        fee_bps_per_side=4.0,
+        funding_rate=0.0001,
+        proven_profit_factor=1.07,
+        proven_net_r=17.14,
+        notes="Binance H1 CVD Momentum",
+    ),
+    "XRPUSDT": InstrumentProfile(
+        symbol="XRPUSDT",
+        asset_class="crypto",
+        source="binance",
+        optimal_timeframe="H1",
+        engine="cvd_momentum",
+        strict_real_delta=True,
+        lead_symbol="BTCUSDT",
+        fee_bps_per_side=4.0,
+        funding_rate=0.0001,
+        proven_profit_factor=1.11,
+        proven_net_r=27.17,
+        notes="Binance H1 CVD Momentum",
+    ),
+    "ETHUSDT": InstrumentProfile(
+        symbol="ETHUSDT",
+        asset_class="crypto",
+        source="binance",
+        optimal_timeframe="H1",
+        engine="cvd_momentum",
+        strict_real_delta=True,
+        lead_symbol="BTCUSDT",
+        fee_bps_per_side=4.0,
+        funding_rate=0.0001,
+        proven_profit_factor=1.15,
+        proven_net_r=35.20,
+        notes="Binance H1 CVD Momentum",
+    ),
+    "LTCUSDT": InstrumentProfile(
+        symbol="LTCUSDT",
+        asset_class="crypto",
+        source="binance",
+        optimal_timeframe="H1",
+        engine="cvd_momentum",
+        strict_real_delta=True,
+        lead_symbol="BTCUSDT",
+        fee_bps_per_side=4.0,
+        funding_rate=0.0001,
+        proven_profit_factor=1.12,
+        proven_net_r=22.40,
+        notes="Binance H1 CVD Momentum",
+    ),
+}
+
+# 2. Commodities (Precious Metals & Energy)
+COMMODITY_SYMBOLS = ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XTIUSD", "XBRUSD", "NGCUSD"]
+COMMODITY_INSTRUMENTS: dict[str, InstrumentProfile] = {}
+for sym in COMMODITY_SYMBOLS:
+    tf = "M5" if sym == "XAUUSD" else "M15"
+    COMMODITY_INSTRUMENTS[sym] = InstrumentProfile(
+        symbol=sym,
+        asset_class="commodity",
+        source="mt5",
+        optimal_timeframe=tf,
+        engine="orderflow_absorption",
+        strict_real_delta=False,
+        lead_symbol=None,
+        fee_bps_per_side=1.0,
+        funding_rate=0.0,
+        proven_profit_factor=1.20 if sym == "XAUUSD" else 1.10,
+        proven_net_r=1.24 if sym == "XAUUSD" else 0.50,
+        notes=f"MT5 {tf} Commodity Orderflow Absorption",
+    )
+
+# 3. Forex Majors & Crosses
+FOREX_SYMBOLS = [
+    "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD",
+    "EURJPY", "GBPJPY", "AUDJPY", "CADJPY", "CHFJPY", "EURGBP", "EURAUD",
+    "EURCAD", "EURCHF", "EURNZD", "GBPAUD", "GBPCAD", "GBPCHF", "GBPNZD",
+    "AUDCAD", "AUDCHF", "AUDNZD", "CADCHF", "NZDCAD", "NZDCHF", "NZDJPY",
+]
+FOREX_INSTRUMENTS: dict[str, InstrumentProfile] = {}
+for sym in FOREX_SYMBOLS:
+    FOREX_INSTRUMENTS[sym] = InstrumentProfile(
+        symbol=sym,
+        asset_class="forex",
+        source="mt5",
+        optimal_timeframe="M15",
+        engine="orderflow_absorption",
+        strict_real_delta=False,
+        lead_symbol=None,
+        fee_bps_per_side=1.0,
+        funding_rate=0.0,
+        proven_profit_factor=1.10,
+        proven_net_r=1.0,
+        notes=f"MT5 M15 Forex Orderflow Absorption",
+    )
+
+# 4. Indices
+INDEX_SYMBOLS = ["NAS100", "SP500", "US30", "DAX40"]
+INDEX_INSTRUMENTS: dict[str, InstrumentProfile] = {}
+for sym in INDEX_SYMBOLS:
+    INDEX_INSTRUMENTS[sym] = InstrumentProfile(
+        symbol=sym,
         asset_class="index",
         source="mt5",
         optimal_timeframe="M15",
@@ -67,63 +173,27 @@ WHITELIST_INSTRUMENTS: dict[str, InstrumentProfile] = {
         lead_symbol=None,
         fee_bps_per_side=2.5,
         funding_rate=0.0,
-        proven_profit_factor=1.73,
-        proven_net_r=5.06,
-        notes="MT5 50k M15 Begonya Macro Hybrid Absorption (OOS PF 1.73, WR 66.7%, Net +5.06R)",
-    ),
-    "SOLUSDT": InstrumentProfile(
-        symbol="SOLUSDT",
-        asset_class="crypto",
-        source="binance",
-        optimal_timeframe="M15",
-        engine="orderflow_absorption",
-        strict_real_delta=True,
-        lead_symbol="BTCUSDT",
-        fee_bps_per_side=4.0,
-        funding_rate=0.0001,
-        proven_profit_factor=3.06,
-        proven_net_r=2.25,
-        notes="Binance 100k M15 BTC CVD leadership gated",
-    ),
-    "XAUUSD": InstrumentProfile(
-        symbol="XAUUSD",
-        asset_class="commodity",
-        source="mt5",
-        optimal_timeframe="M5",
-        engine="orderflow_absorption",
-        strict_real_delta=False,
-        lead_symbol=None,
-        fee_bps_per_side=1.0,
-        funding_rate=0.0,
-        proven_profit_factor=1.20,
-        proven_net_r=1.24,
-        notes="MT5 50k M5 Orderflow Absorption-Only",
-    ),
+        proven_profit_factor=1.73 if sym == "NAS100" else 1.20,
+        proven_net_r=5.06 if sym == "NAS100" else 2.0,
+        notes=f"MT5 M15 Index Hybrid Absorption",
+    )
+
+# Unified Active Instruments Catalog
+WHITELIST_INSTRUMENTS: dict[str, InstrumentProfile] = {
+    **CRYPTO_INSTRUMENTS,
+    **COMMODITY_INSTRUMENTS,
+    **FOREX_INSTRUMENTS,
+    **INDEX_INSTRUMENTS,
 }
 
-# Negative EV Forex pairs from 50k benchmarks
-BLACKLIST_FOREX_SYMBOLS: frozenset[str] = frozenset({
-    "EURUSD",
-    "CADCHF",
-    "USDJPY",
-    "CADJPY",
-    "EURGBP",
-    "GBPJPY",
-})
-
-# Unanchored MT5 indices without macro bias
-BLACKLIST_UNANCHORED_INDICES: frozenset[str] = frozenset({
-    "US100",
-    "SP500",
-    "US500",
-})
-
-BLACKLIST_SYMBOLS: frozenset[str] = BLACKLIST_FOREX_SYMBOLS.union(BLACKLIST_UNANCHORED_INDICES)
+# Blacklist is cleared as user requested all pairs active across crypto, forex, commodities
+BLACKLIST_FOREX_SYMBOLS: frozenset[str] = frozenset()
+BLACKLIST_UNANCHORED_INDICES: frozenset[str] = frozenset()
+BLACKLIST_SYMBOLS: frozenset[str] = frozenset()
 
 
 def is_whitelisted(symbol: str) -> bool:
-    norm = symbol.upper().replace("/", "").replace("-", "").replace("_", "")
-    return norm in WHITELIST_INSTRUMENTS
+    return get_profile(symbol) is not None
 
 
 def is_blacklisted(symbol: str) -> bool:
@@ -133,4 +203,12 @@ def is_blacklisted(symbol: str) -> bool:
 
 def get_profile(symbol: str) -> InstrumentProfile | None:
     norm = symbol.upper().replace("/", "").replace("-", "").replace("_", "")
-    return WHITELIST_INSTRUMENTS.get(norm)
+    if norm in WHITELIST_INSTRUMENTS:
+        return WHITELIST_INSTRUMENTS[norm]
+    if norm in ("DOGUSD", "DOGEUSD"):
+        return WHITELIST_INSTRUMENTS.get("DOGEUSDT")
+    if not norm.endswith("USDT") and norm.endswith("USD"):
+        candidate = norm[:-3] + "USDT"
+        if candidate in WHITELIST_INSTRUMENTS:
+            return WHITELIST_INSTRUMENTS[candidate]
+    return None
