@@ -27,7 +27,6 @@ from pathlib import Path
 import requests
 
 BASE = "https://data.binance.vision"
-API = "https://fapi.binance.com"
 SYMBOLS = {"XRPUSDT", "DOGEUSDT", "SOLUSDT", "LINKUSDT", "BNBUSDT"}
 START = date(2024, 1, 1)
 END = date(2026, 12, 1)  # exclusive
@@ -94,12 +93,38 @@ def to_bool(value: str) -> bool:
     raise ValueError(f"Invalid boolean: {value}")
 
 
-def get_tick_size(session: requests.Session, symbol: str) -> Decimal:
-    r = session.get(API + "/fapi/v1/exchangeInfo", timeout=TIMEOUT)
-    r.raise_for_status()
-    item = next(x for x in r.json()["symbols"] if x["symbol"] == symbol)
-    filt = next(x for x in item["filters"] if x["filterType"] == "PRICE_FILTER")
-    return Decimal(filt["tickSize"])
+def load_tick_metadata(path: Path) -> dict:
+    if not path.exists():
+        raise RuntimeError(
+            f"Missing {path}. First run: py scripts/collect_h002r_tick_metadata.py"
+        )
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("protocol_id") != "H002R_RECONSTRUCTED_V1":
+        raise RuntimeError("Tick metadata protocol_id mismatch")
+    return data
+
+
+def tick_for_day(metadata: dict, symbol: str, day: date) -> Decimal | None:
+    entry = metadata.get("symbols", {}).get(symbol, {})
+    if entry.get("status") != "VERIFIED_FOR_WINDOW":
+        raise RuntimeError(
+            f"Historical tick-size coverage blocked for {symbol}: {entry.get('status')}"
+        )
+    day_start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+    day_end = day_start + timedelta(days=1)
+    matches = []
+    for interval in entry.get("intervals", []):
+        start = datetime.fromisoformat(interval["start_utc"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(interval["end_utc"].replace("Z", "+00:00"))
+        if start < day_end and end > day_start:
+            matches.append((start, end, Decimal(interval["tick_size"])))
+    if not matches:
+        raise RuntimeError(f"No historical tick-size interval for {symbol} {day}")
+    # A tick-size change inside a UTC profile session makes that day's profile
+    # inadmissible under frozen v1. Keep flow/OHLC data, but omit that profile.
+    if len(matches) != 1 or matches[0][0] > day_start or matches[0][1] < day_end:
+        return None
+    return matches[0][2]
 
 
 def funding_for_year(session: requests.Session, symbol: str, year: int, out_path: Path):
@@ -137,6 +162,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbol", required=True, choices=sorted(SYMBOLS))
     ap.add_argument("--year", required=True, type=int, choices=[2024, 2025, 2026])
+    ap.add_argument("--tick-metadata", default="research/H002R_TICK_SIZE_METADATA.json")
     args = ap.parse_args()
     symbol, year = args.symbol, args.year
     first_day = max(START, date(year, 1, 1))
@@ -145,8 +171,8 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     session.headers["User-Agent"] = "H002R-Acquisition/1.0"
-    tick = get_tick_size(session, symbol)
-    manifest = {"symbol": symbol, "year": year, "tick_size": str(tick), "days": [], "status": "RUNNING"}
+    tick_metadata = load_tick_metadata(Path(args.tick_metadata))
+    manifest = {"symbol": symbol, "year": year, "tick_metadata_sha256": hashlib.sha256(Path(args.tick_metadata).read_bytes()).hexdigest(), "days": [], "profile_blocked_days": [], "status": "RUNNING"}
 
     m15_path = target / "m15_flow.csv.gz"
     profile_path = target / "daily_profile.csv.gz"
@@ -169,6 +195,8 @@ def main():
 
                 bars = defaultdict(lambda: [Decimal(0), Decimal(0), Decimal(0), 0])
                 profile = defaultdict(Decimal)
+                tick = tick_for_day(tick_metadata, symbol, day)
+                profile_valid = tick is not None
                 previous_id, previous_ts = None, None
                 trade_rows = 0
                 for row in rows_from_zip(trade_zip):
@@ -194,8 +222,9 @@ def main():
                     else:
                         b[2] -= qty
                     b[3] += 1
-                    bin_id = int((price / tick).to_integral_value())
-                    profile[bin_id] += qty
+                    if profile_valid:
+                        bin_id = int((price / tick).to_integral_value())
+                        profile[bin_id] += qty
                     trade_rows += 1
 
                 # Kline CSV: open time is col 0, base volume col 5, taker-buy base volume col 9.
@@ -228,12 +257,17 @@ def main():
                         if diff > max(Decimal("1e-8"), abs(expected) * Decimal("1e-8")):
                             raise RuntimeError(f"{label} reconciliation failed {symbol} {ds} {ot}: agg={actual} kline={expected} diff={diff}")
                     mw.writerow([ot, str(av), str(ab), str(delta), count])
-                for bin_id, qty in sorted(profile.items()):
-                    pw.writerow([ds, bin_id, str(Decimal(bin_id) * tick), str(qty)])
+                if profile_valid:
+                    for bin_id, qty in sorted(profile.items()):
+                        pw.writerow([ds, bin_id, str(Decimal(bin_id) * tick), str(qty)])
+                else:
+                    manifest["profile_blocked_days"].append(ds)
 
                 manifest["days"].append({
                     "date": ds, "aggtrade_rows": trade_rows, "kline_rows": kline_rows,
-                    "m15_bars": len(bars), "profile_bins": len(profile),
+                    "m15_bars": len(bars), "profile_bins": len(profile) if profile_valid else 0,
+                    "profile_status": "PASS" if profile_valid else "BLOCKED_INTRADAY_TICK_CHANGE",
+                    "tick_size": str(tick) if profile_valid else None,
                     "max_relative_reconciliation_error": str(max_rel),
                     "aggtrades": trade_meta, "klines": kline_meta, "status": "PASS"
                 })
