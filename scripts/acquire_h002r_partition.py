@@ -27,6 +27,7 @@ from pathlib import Path
 import requests
 
 BASE = "https://data.binance.vision"
+API = "https://fapi.binance.com"  # funding history only; exchangeInfo is no longer called here
 SYMBOLS = {"XRPUSDT", "DOGEUSDT", "SOLUSDT", "LINKUSDT", "BNBUSDT"}
 START = date(2024, 1, 1)
 END = date(2026, 12, 1)  # exclusive
