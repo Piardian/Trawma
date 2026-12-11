@@ -6,7 +6,7 @@ Run from the repository root on a network that can access Binance USD-M:
 
 The script reads official /fapi/v1/exchangeInfo for a current snapshot and
 combines it only with explicitly documented historical changes below.
-It deliberately leaves symbols without a complete historical record BLOCKED.
+Symbols without a defensible full-window schedule remain BLOCKED.
 """
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ API_URL = "https://fapi.binance.com/fapi/v1/exchangeInfo"
 OUT = Path("research/H002R_TICK_SIZE_METADATA.json")
 
 # Official Binance USD-M Futures notices. Effective timestamps are UTC.
-# These records cover the H-002R study window only where explicitly marked.
+# Search absence is not proof that no unindexed notice exists; statuses below
+# are admissibility decisions, not claims about the completeness of Binance's archive.
 DOCUMENTED = {
     "DOGEUSDT": {
         "status": "VERIFIED_FOR_WINDOW",
@@ -31,7 +32,7 @@ DOCUMENTED = {
             {"start_utc": "2024-01-01T00:00:00Z", "end_utc": "2026-12-01T00:00:00Z",
              "tick_size": "0.00001",
              "evidence": "https://www.binance.com/en/support/announcement/detail/790cd97ae5d54cd6897ad4fc81ab477b",
-             "note": "2021-05-07 USD-M notice: 0.000001 -> 0.00001; no later DOGEUSDT USD-M tick change found in the official notice search for the study window."}
+             "note": "2021-05-07 USD-M Futures notice: 0.000001 -> 0.00001. No later DOGEUSDT USD-M change was found in the official notice searches performed for this audit; this is not proof that no unindexed notice exists."}
         ]
     },
     "SOLUSDT": {
@@ -40,11 +41,20 @@ DOCUMENTED = {
             {"start_utc": "2024-01-01T00:00:00Z", "end_utc": "2024-10-14T06:30:00Z",
              "tick_size": "0.001",
              "evidence": "https://www.binance.com/en/support/announcement/detail/5c37be07498c48699f13faf6378b7250",
-             "note": "2022-11-09 USD-M notice: 0.01 -> 0.001; applies at start of study window."},
+             "note": "2022-11-09 USD-M Futures notice: 0.01 -> 0.001; applies at study-window start."},
             {"start_utc": "2024-10-14T06:30:00Z", "end_utc": "2026-12-01T00:00:00Z",
              "tick_size": "0.01",
-             "evidence": "https://www.binance.com/en/square/post/14268244100049",
-             "note": "2024-10-14 06:30 UTC USD-M notice: 0.001 -> 0.01."}
+             "evidence": "https://www.binance.com/en/support/announcement/detail/8bfe2e9b86734cd08f3cbcdb82b79f51",
+             "note": "2024-10-14 06:30 UTC USD-M Futures notice: 0.001 -> 0.01."}
+        ]
+    },
+    "BNBUSDT": {
+        "status": "VERIFIED_FOR_WINDOW",
+        "intervals": [
+            {"start_utc": "2024-01-01T00:00:00Z", "end_utc": "2026-12-01T00:00:00Z",
+             "tick_size": "0.01",
+             "evidence": "https://www.binance.com/en/support/announcement/detail/790cd97ae5d54cd6897ad4fc81ab477b",
+             "note": "2021-05-07 USD-M Futures notice: 0.001 -> 0.01. No later BNBUSDT USD-M change was found in the official notice searches performed for this audit; this is not proof that no unindexed notice exists."}
         ]
     }
 }
@@ -84,8 +94,6 @@ def main() -> None:
     for symbol in SYMBOLS:
         if symbol in DOCUMENTED:
             symbols[symbol] = DOCUMENTED[symbol]
-            # Cross-check the last documented interval against today's official
-            # snapshot. A mismatch means a newer/unreviewed notice exists.
             last_tick = Decimal(DOCUMENTED[symbol]["intervals"][-1]["tick_size"])
             observed_tick = Decimal(current[symbol]["tick_size"])
             if last_tick != observed_tick:
@@ -98,7 +106,7 @@ def main() -> None:
             symbols[symbol] = {
                 "status": "BLOCKED_HISTORICAL_COVERAGE_UNVERIFIED",
                 "intervals": [],
-                "note": "Current tick size was fetched, but no complete official historical interval schedule was verified for the full H-002R window. Do not infer backward."
+                "note": "Current tick size was fetched, but a complete official historical interval schedule was not established for the full H-002R window. Do not infer backward from current exchangeInfo or spot-market notices."
             }
 
     result = {
