@@ -58,6 +58,43 @@ def read_mark_archive(zf,member):
 
 
 
+
+def patch_missing_mark_days(session, symbol, month, marks, out_dir):
+    """Patch absent monthly mark-price minutes from checksum-verified daily archives.
+
+    Only wholly missing UTC dates are eligible. Partial-day gaps remain blocked,
+    and every daily archive must contain exactly 1,440 ordered 1m rows.
+    """
+    start, end = month_bounds(month)
+    missing_days = []
+    for day_start in range(start, end, 86400000):
+        expected = range(day_start, day_start + 86400000, 60000)
+        if any(ts not in marks for ts in expected):
+            missing_days.append(day_start)
+
+    patched = []
+    for day_start in missing_days:
+        day = datetime.fromtimestamp(day_start / 1000, timezone.utc).strftime("%Y-%m-%d")
+        name = f"{symbol}-1m-{day}.zip"
+        url = f"{BASE}/daily/markPriceKlines/{symbol}/1m/{name}"
+        zf, member, digest, size = fetch_zip(session, url, out_dir / name)
+        daily = read_mark_archive(zf, member)
+        expected_times = list(range(day_start, day_start + 86400000, 60000))
+        if sorted(daily) != expected_times:
+            raise RuntimeError(
+                f"Daily mark archive incomplete or misaligned {symbol} {day}: "
+                f"rows={len(daily)} first={min(daily) if daily else None} "
+                f"last={max(daily) if daily else None}"
+            )
+        conflicts = [ts for ts, price in daily.items() if ts in marks and marks[ts] != price]
+        if conflicts:
+            raise RuntimeError(f"Daily/monthly mark-price conflict {symbol} {day}: {conflicts[:3]}")
+        marks.update(daily)
+        patched.append({"day": day, "rows": len(daily), "sha256": digest, "bytes": size,
+                        "url": url, "status": "PASS_CHECKSUM_AND_1440_ROWS"})
+
+    return patched
+
 def previous_completed_mark_proxy(calc_time_ms, marks, max_age_ms=120000):
     """Return (candle_open_ms, close, age_ms) for the latest completed 1m candle.
 
@@ -116,6 +153,8 @@ def main():
     current_marks=read_mark_archive(mzip,mn)
     marks.update(current_marks)
     if not current_marks: raise RuntimeError("Current-month mark-price archive empty")
+    daily_patches=patch_missing_mark_days(session,a.symbol,a.month,current_marks,out)
+    marks.update(current_marks)
     if not marks: raise RuntimeError("No mark-price rows available")
 
     output=out/"funding_cost_inputs.csv"
@@ -128,6 +167,7 @@ def main():
       "protocol":"H002R_RECONSTRUCTED_V2","symbol":a.symbol,"month":a.month,
       "funding_archive":{"url":f_url,"sha256":fd,"bytes":fb,"rows":len(funding),"schema":"PASS"},
       "mark_price_archive":{"url":m_url,"sha256":md,"bytes":mb,"rows":len(current_marks),"schema":"PASS"},
+      "daily_mark_price_patches":daily_patches,
       "prior_month_mark_price_archive":{"url":prior_mark_url,"sha256":pd,"bytes":pb,"rows":len(marks)-len(current_marks),"schema":"PASS"},
       "funding_cadence_check":"PASS_WITHIN_MONTH","mark_proxy_match":"PASS",
       "mark_price_proxy":"previous completed 1m mark-price candle close strictly before calc_time",
