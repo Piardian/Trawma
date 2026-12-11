@@ -2,6 +2,10 @@ name: H-002R Partitioned Data Acquisition
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/h002r-acquire-data.yml"
 
 permissions:
   contents: read
