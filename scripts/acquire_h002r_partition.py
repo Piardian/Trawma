@@ -136,8 +136,15 @@ def main():
     target = OUT / symbol / str(year)
     target.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
-    session.headers["User-Agent"] = "H002R-Acquisition/1.0"
+    session.headers["User-Agent"] = "H002R-Acquisition/2.0"
     manifest = {"protocol_id": "H002R_RECONSTRUCTED_V2", "profile_method": "exact_observed_aggtrade_prices", "symbol": symbol, "year": year, "days": [], "profile_blocked_days": [], "status": "RUNNING"}
+
+    # Funding endpoint access is preflighted before downloading the much larger
+    # daily aggTrade archive set. A blocked endpoint must fail fast.
+    funding_path = target / "funding.csv"
+    funding_count = funding_for_year(session, symbol, year, funding_path)
+    if funding_count == 0:
+        raise RuntimeError(f"No funding records returned for {symbol} {year}; partition is blocked, not zero-funded.")
 
     m15_path = target / "m15_flow.csv.gz"
     profile_path = target / "daily_profile.csv.gz"
@@ -233,13 +240,13 @@ def main():
                 print(f"{symbol} {ds}: PASS trades={trade_rows} m15={len(bars)} bins={len(profile)}", flush=True)
                 day += timedelta(days=1)
 
-    funding_count = funding_for_year(session, symbol, year, target / "funding.csv")
     manifest["funding_rows"] = funding_count
+    manifest["funding_file_sha256"] = sha256_file(funding_path)
     manifest["status"] = "PASS"
     manifest["outputs"] = {
         "m15_flow": {"path": str(m15_path), "sha256": sha256_file(m15_path), "bytes": m15_path.stat().st_size},
         "daily_profile": {"path": str(profile_path), "sha256": sha256_file(profile_path), "bytes": profile_path.stat().st_size},
-        "funding": {"path": str(target / "funding.csv"), "sha256": sha256_file(target / "funding.csv")}
+        "funding": {"path": str(funding_path), "sha256": sha256_file(funding_path)}
     }
     manifest_path = target / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
