@@ -101,7 +101,7 @@ def main():
     with output.open("w",newline="",encoding="utf-8") as f:
         w=csv.writer(f); w.writerow(["symbol","calc_time","funding_interval_hours","funding_rate","mark_price_proxy","mark_price_candle_open_time","proxy_age_ms","proxy_method"])
         for ts,interval,rate in funding:
-            candle=((ts-1)//60000)*60000
+            candle=(ts//60000)*60000-60000
             if candle not in marks: raise RuntimeError(f"No completed 1m mark candle before funding timestamp {ts}")
             age=ts-(candle+60000)
             if age<0 or age>120000: raise RuntimeError(f"Mark-price proxy too stale at {ts}: age={age}")
