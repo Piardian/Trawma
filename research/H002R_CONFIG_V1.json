@@ -1,0 +1,87 @@
+{
+  "protocol_id": "H002R_RECONSTRUCTED_V1",
+  "freeze_date_utc": "2026-12-11",
+  "status": "SPEC_FROZEN_DATA_NOT_ACQUIRED",
+  "parent_hypothesis": "H-002",
+  "venue": "BINANCE_USDM",
+  "symbols": ["XRPUSDT", "DOGEUSDT", "SOLUSDT", "LINKUSDT", "BNBUSDT"],
+  "start_utc_inclusive": "2024-01-01T00:00:00Z",
+  "end_utc_exclusive": "2026-12-01T00:00:00Z",
+  "signal_timeframe": "15m",
+  "trade_data": "official_um_aggTrades",
+  "ohlc_data": "official_um_klines_15m",
+  "funding_data": "official_um_fundingRate",
+  "signed_delta": {
+    "buyer_is_maker_false": "positive",
+    "buyer_is_maker_true": "negative",
+    "quantity_field": "base_quantity",
+    "impulse_lookback_bars": 20,
+    "impulse_multiplier": 1.35,
+    "baseline_excludes_signal_bar": true,
+    "zero_baseline_is_invalid": true
+  },
+  "value_area": {
+    "session_timezone": "UTC",
+    "session_start": "00:00",
+    "reference": "previous_completed_utc_day",
+    "binning": "exchange_tick_size",
+    "volume_measure": "aggtrade_base_quantity",
+    "value_area_fraction": 0.70,
+    "poc_tie_break": "lower_price",
+    "expansion_tie_break": "lower_price",
+    "developing_session_profile_allowed": false
+  },
+  "signals": {
+    "cvd_only": "signed_impulse",
+    "va_only": "close_above_prior_vah_long_close_below_prior_val_short",
+    "combined": "positive_impulse_and_close_above_prior_vah_long_negative_impulse_and_close_below_prior_val_short",
+    "extra_filters": []
+  },
+  "execution": {
+    "entry": "next_15m_open",
+    "atr_period": 14,
+    "atr_method": "simple_mean_true_range_completed_bars",
+    "stop_distance_atr": 1.5,
+    "target_r": 2.0,
+    "max_holding_bars": 16,
+    "max_positions_per_symbol_per_arm": 1,
+    "same_bar_stop_target_collision": "stop_first",
+    "gap_stop_fill": "worse_open",
+    "gap_target_fill": "target_no_price_improvement",
+    "partials": false,
+    "trailing_stop": false,
+    "breakeven_move": false
+  },
+  "costs": {
+    "fee_bps_per_side": 4.0,
+    "base_slippage_bps_per_side": 2.0,
+    "stress_slippage_bps_per_side": 4.0,
+    "funding": "actual_historical_timestamp_aligned_only",
+    "missing_funding_policy": "block_affected_period"
+  },
+  "splits": {
+    "development": ["2024-01-01", "2026-01-01"],
+    "validation": ["2026-01-01", "2026-07-01"],
+    "untouched_holdout": ["2026-07-01", "2026-12-01"],
+    "flatten_at_split_boundary": true
+  },
+  "controls": {
+    "shuffled_block_days": 7,
+    "shuffled_permutations": 1000,
+    "random_seed": 20261211,
+    "bootstrap_method": "7_calendar_day_cluster_block_bootstrap",
+    "bootstrap_resamples": 10000,
+    "confidence_level": 0.95,
+    "multiple_testing": "Holm_across_5_symbols_and_2_primary_comparisons"
+  },
+  "decision": {
+    "confirmed_edge_requires": [
+      "positive_pooled_holdout_net_expectancy_after_fee_slippage_funding",
+      "pooled_holdout_95pct_bootstrap_ci_lower_bound_above_zero",
+      "positive_paired_incremental_expectancy_vs_cvd_only_and_va_only_after_holm",
+      "no_symbol_contributes_more_than_50pct_of_pooled_net_r",
+      "not_confined_to_one_calendar_month",
+      "all_data_integrity_and_execution_gates_pass"
+    ]
+  }
+}
