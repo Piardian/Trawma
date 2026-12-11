@@ -213,13 +213,14 @@ def main():
 
                 if not bars or not kline_totals:
                     raise RuntimeError(f"Empty daily data {symbol} {ds}")
-                if set(bars) != set(kline_totals):
-                    missing = sorted(set(kline_totals) - set(bars))[:3]
-                    extra = sorted(set(bars) - set(kline_totals))[:3]
-                    raise RuntimeError(f"M15 timestamp mismatch {symbol} {ds}; missing={missing}; extra={extra}")
+                extra = sorted(set(bars) - set(kline_totals))[:3]
+                if extra:
+                    raise RuntimeError(f"aggTrades timestamps absent from official klines {symbol} {ds}; extra={extra}")
                 max_rel = Decimal(0)
                 for ot, (kv, kb) in kline_totals.items():
-                    av, ab, delta, count = bars[ot]
+                    # Binance kline archives can include zero-trade intervals;
+                    # those bars legitimately have no corresponding aggTrade row.
+                    av, ab, delta, count = bars.get(ot, [Decimal(0), Decimal(0), Decimal(0), 0])
                     for label, actual, expected in [("volume", av, kv), ("taker_buy", ab, kb)]:
                         diff = abs(actual - expected)
                         rel = diff / max(abs(expected), Decimal("1e-30"))
