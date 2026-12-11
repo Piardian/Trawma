@@ -1,6 +1,11 @@
 name: H-002R v2 June 2026 Mark-Price Gap Audit
 
 on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - ".github/workflows/h002r-v2-june-mark-gap-audit.yml"
   workflow_dispatch:
 
 permissions:
