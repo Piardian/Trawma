@@ -35,6 +35,27 @@ def month_bounds(month):
     else: end=int(datetime(y,m+1,1,tzinfo=timezone.utc).timestamp()*1000)
     return start,end
 
+def previous_month(month):
+    y,m=map(int,month.split("-"))
+    if m==1: return f"{y-1}-12"
+    return f"{y:04d}-{m-1:02d}"
+
+def read_mark_archive(zf,member):
+    with zf.open(member) as raw:
+        reader=csv.reader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
+        header=next(reader,None)
+        want=["open_time","open","high","low","close","volume","close_time","quote_volume","count","taker_buy_volume","taker_buy_quote_volume","ignore"]
+        if header!=want: raise RuntimeError(f"Unexpected mark-price columns: {header}")
+        marks={}
+        previous=None
+        for row in reader:
+            if len(row)!=12: raise RuntimeError(f"Malformed mark-price row: {row}")
+            ts=int(row[0]); close=Decimal(row[4])
+            if close<=0: raise RuntimeError(f"Invalid mark-price close: {row}")
+            if previous is not None and ts<=previous: raise RuntimeError("Mark-price timestamps not strictly increasing")
+            previous=ts; marks[ts]=close
+        return marks
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--symbol",required=True,choices=["XRPUSDT","DOGEUSDT","SOLUSDT","LINKUSDT","BNBUSDT"])
@@ -45,9 +66,13 @@ def main():
     mark_name=f"{a.symbol}-1m-{a.month}.zip"
     f_url=f"{BASE}/monthly/fundingRate/{a.symbol}/{fund_name}"
     m_url=f"{BASE}/monthly/markPriceKlines/{a.symbol}/1m/{mark_name}"
+    prior_month=previous_month(a.month)
+    prior_mark_name=f"{a.symbol}-1m-{prior_month}.zip"
+    prior_mark_url=f"{BASE}/monthly/markPriceKlines/{a.symbol}/1m/{prior_mark_name}"
     out=OUT/a.symbol/a.month; out.mkdir(parents=True,exist_ok=True)
     fzip,fn,fd,fb=fetch_zip(session,f_url,out/fund_name)
     mzip,mn,md,mb=fetch_zip(session,m_url,out/mark_name)
+    pzip,pn,pd,pb=fetch_zip(session,prior_mark_url,out/prior_mark_name)
 
     with fzip.open(fn) as raw:
         reader=csv.DictReader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
@@ -66,19 +91,11 @@ def main():
         if abs((cur[0]-prev[0])-expected_ms)>120000:
             raise RuntimeError(f"Funding cadence gap/shift: {prev} -> {cur}")
 
-    with mzip.open(mn) as raw:
-        reader=csv.reader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
-        header=next(reader,None)
-        want=["open_time","open","high","low","close","volume","close_time","quote_volume","count","taker_buy_volume","taker_buy_quote_volume","ignore"]
-        if header!=want: raise RuntimeError(f"Unexpected mark-price columns: {header}")
-        marks={}
-        previous=None
-        for row in reader:
-            if len(row)!=12: raise RuntimeError(f"Malformed mark-price row: {row}")
-            ts=int(row[0]); close=Decimal(row[4])
-            if not start<=ts<end or close<=0: raise RuntimeError(f"Invalid mark-price row: {row}")
-            if previous is not None and ts<=previous: raise RuntimeError("Mark-price timestamps not strictly increasing")
-            previous=ts; marks[ts]=close
+    marks=read_mark_archive(pzip,pn)
+    current_marks=read_mark_archive(mzip,mn)
+    marks.update(current_marks)
+    if not current_marks: raise RuntimeError("Current-month mark-price archive empty")
+    if not marks: raise RuntimeError("No mark-price rows available")
 
     output=out/"funding_cost_inputs.csv"
     with output.open("w",newline="",encoding="utf-8") as f:
@@ -92,7 +109,8 @@ def main():
     manifest={
       "protocol":"H002R_RECONSTRUCTED_V2","symbol":a.symbol,"month":a.month,
       "funding_archive":{"url":f_url,"sha256":fd,"bytes":fb,"rows":len(funding),"schema":"PASS"},
-      "mark_price_archive":{"url":m_url,"sha256":md,"bytes":mb,"rows":len(marks),"schema":"PASS"},
+      "mark_price_archive":{"url":m_url,"sha256":md,"bytes":mb,"rows":len(current_marks),"schema":"PASS"},
+      "prior_month_mark_price_archive":{"url":prior_mark_url,"sha256":pd,"bytes":pb,"rows":len(marks)-len(current_marks),"schema":"PASS"},
       "funding_cadence_check":"PASS_WITHIN_MONTH","mark_proxy_match":"PASS",
       "mark_price_proxy":"previous completed 1m mark-price candle close strictly before calc_time",
       "exact_settlement_mark_price":"NOT_AVAILABLE_IN_MONTHLY_FUNDING_CSV",
