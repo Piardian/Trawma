@@ -1,0 +1,64 @@
+name: H-002R v2 Full Funding Coverage Matrix
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/acquire_h002r_partition.py"
+      - "scripts/acquire_h002r_funding_archive.py"
+      - ".github/workflows/h002r-v2-funding-matrix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  annual-funding:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        symbol: [XRPUSDT, DOGEUSDT, SOLUSDT, LINKUSDT, BNBUSDT]
+        year: [2024, 2025, 2026]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Reconstruct annual funding and mark-price proxy inputs
+        env:
+          SYMBOL: ${{ matrix.symbol }}
+          YEAR: ${{ matrix.year }}
+        run: |
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          import requests
+          from scripts.acquire_h002r_partition import funding_for_year
+          symbol=os.environ["SYMBOL"]
+          year=int(os.environ["YEAR"])
+          session=requests.Session()
+          session.headers["User-Agent"]="H002R-Funding-Matrix/2.0"
+          out=Path("research_runs/H002R/funding_matrix")/symbol/str(year)
+          out.mkdir(parents=True,exist_ok=True)
+          csv_path=out/"funding.csv"
+          count,months=funding_for_year(session,symbol,year,csv_path)
+          result={"symbol":symbol,"year":year,"funding_rows":count,
+                  "month_count":len(months),"months":months,
+                  "csv_sha256":hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+                  "status":"PASS_WITH_APPROXIMATE_MARK_PRICE_PROXY"}
+          (out/"manifest.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h002r-funding-${{ matrix.symbol }}-${{ matrix.year }}
+          path: research_runs/H002R/funding_matrix/${{ matrix.symbol }}/${{ matrix.year }}/
+          if-no-files-found: error
+          retention-days: 14
