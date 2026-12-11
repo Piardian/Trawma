@@ -1,0 +1,35 @@
+name: H-002R v2 SOLUSDT January 2024 aggTrades Pilot
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/h002r_aggtrades_pilot.py"
+      - "scripts/h002r_value_area.py"
+      - ".github/workflows/h002r-v2-aggtrades-pilot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  solusdt-2024-01-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Acquire, checksum-verify and reconcile SOLUSDT January 2024
+        run: python scripts/h002r_aggtrades_pilot.py --symbol SOLUSDT --month 2024-01
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h002r-solusdt-2024-01-aggtrades-pilot
+          path: research_runs/H002R/aggtrades_pilot/SOLUSDT/2024-01/
+          if-no-files-found: error
+          retention-days: 14
