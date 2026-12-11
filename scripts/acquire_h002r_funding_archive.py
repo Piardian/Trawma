@@ -59,6 +59,24 @@ def read_mark_archive(zf,member):
 
 
 
+
+def merge_daily_mark_rows(monthly_marks, daily_marks, day_start):
+    """Validate one complete UTC day and merge it without timestamp conflicts."""
+    expected_times = list(range(day_start, day_start + 86400000, 60000))
+    if sorted(daily_marks) != expected_times:
+        raise RuntimeError(
+            f"Daily mark archive incomplete or misaligned: rows={len(daily_marks)} "
+            f"first={min(daily_marks) if daily_marks else None} "
+            f"last={max(daily_marks) if daily_marks else None}"
+        )
+    conflicts = [ts for ts, price in daily_marks.items()
+                 if ts in monthly_marks and monthly_marks[ts] != price]
+    if conflicts:
+        raise RuntimeError(f"Daily/monthly mark-price conflict: {conflicts[:3]}")
+    merged = dict(monthly_marks)
+    merged.update(daily_marks)
+    return merged
+
 def patch_missing_mark_days(session, symbol, month, marks, out_dir):
     """Patch absent monthly mark-price minutes from checksum-verified daily archives.
 
@@ -79,17 +97,12 @@ def patch_missing_mark_days(session, symbol, month, marks, out_dir):
         url = f"{BASE}/daily/markPriceKlines/{symbol}/1m/{name}"
         zf, member, digest, size = fetch_zip(session, url, out_dir / name)
         daily = read_mark_archive(zf, member)
-        expected_times = list(range(day_start, day_start + 86400000, 60000))
-        if sorted(daily) != expected_times:
-            raise RuntimeError(
-                f"Daily mark archive incomplete or misaligned {symbol} {day}: "
-                f"rows={len(daily)} first={min(daily) if daily else None} "
-                f"last={max(daily) if daily else None}"
-            )
-        conflicts = [ts for ts, price in daily.items() if ts in marks and marks[ts] != price]
-        if conflicts:
-            raise RuntimeError(f"Daily/monthly mark-price conflict {symbol} {day}: {conflicts[:3]}")
-        marks.update(daily)
+        try:
+            merged = merge_daily_mark_rows(marks, daily, day_start)
+        except RuntimeError as exc:
+            raise RuntimeError(f"Invalid daily mark archive {symbol} {day}: {exc}") from exc
+        marks.clear()
+        marks.update(merged)
         patched.append({"day": day, "rows": len(daily), "sha256": digest, "bytes": size,
                         "url": url, "status": "PASS_CHECKSUM_AND_1440_ROWS"})
 
