@@ -1,0 +1,52 @@
+name: H-002R v2 Annual Funding Partition Smoke Test
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/acquire_h002r_partition.py"
+      - "scripts/acquire_h002r_funding_archive.py"
+      - ".github/workflows/h002r-v2-annual-funding-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  annual-funding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Unit tests
+        run: python -m unittest tests.test_h002r_funding_archive -v
+      - name: Reconstruct one complete annual funding partition
+        run: |
+          python - <<'PY'
+          import json, requests
+          from pathlib import Path
+          from scripts.acquire_h002r_partition import funding_for_year
+          session=requests.Session()
+          session.headers["User-Agent"]="H002R-Annual-Funding-Smoke/2.0"
+          path=Path("research_runs/H002R/annual_funding_smoke/SOLUSDT_2024.csv")
+          path.parent.mkdir(parents=True,exist_ok=True)
+          count, archives=funding_for_year(session,"SOLUSDT",2024,path)
+          result={"symbol":"SOLUSDT","year":2024,"funding_rows":count,"months":archives,
+                  "status":"PASS_WITH_APPROXIMATE_MARK_PRICE_PROXY",
+                  "output_sha256":__import__("hashlib").sha256(path.read_bytes()).hexdigest()}
+          Path("research_runs/H002R/annual_funding_smoke/manifest.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h002r-v2-annual-funding-smoke
+          path: research_runs/H002R/annual_funding_smoke/
+          if-no-files-found: error
+          retention-days: 7
