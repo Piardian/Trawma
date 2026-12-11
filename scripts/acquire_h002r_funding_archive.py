@@ -61,13 +61,14 @@ def read_mark_archive(zf,member):
 
 
 def merge_daily_mark_rows(monthly_marks, daily_marks, day_start):
-    """Validate one complete UTC day and merge it without timestamp conflicts."""
-    expected_times = list(range(day_start, day_start + 86400000, 60000))
-    if sorted(daily_marks) != expected_times:
+    """Validate daily archive timestamps and merge without conflicts. Missing minutes remain subject to the strict funding-proxy age gate."""
+    day_end = day_start + 86400000
+    times = sorted(daily_marks)
+    if (not times or any(ts < day_start or ts >= day_end or ts % 60000 != 0 for ts in times)
+            or len(times) != len(set(times))):
         raise RuntimeError(
-            f"Daily mark archive incomplete or misaligned: rows={len(daily_marks)} "
-            f"first={min(daily_marks) if daily_marks else None} "
-            f"last={max(daily_marks) if daily_marks else None}"
+            f"Daily mark archive has invalid timestamps: rows={len(times)} "
+            f"first={times[0] if times else None} last={times[-1] if times else None}"
         )
     conflicts = [ts for ts, price in daily_marks.items()
                  if ts in monthly_marks and monthly_marks[ts] != price]
