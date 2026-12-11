@@ -56,6 +56,27 @@ def read_mark_archive(zf,member):
             previous=ts; marks[ts]=close
         return marks
 
+
+
+def previous_completed_mark_proxy(calc_time_ms, marks, max_age_ms=120000):
+    """Return (candle_open_ms, close, age_ms) for the latest completed 1m candle.
+
+    A missing exact prior-minute row is not silently ignored: the nearest earlier
+    completed candle is allowed only within max_age_ms, and its actual age is
+    returned for audit. A candle is completed only when open_time + 60s <= calc_time.
+    """
+    from bisect import bisect_right
+    keys = sorted(marks)
+    latest_open = (int(calc_time_ms) // 60000) * 60000 - 60000
+    idx = bisect_right(keys, latest_open) - 1
+    if idx < 0:
+        raise RuntimeError(f"No completed 1m mark candle before funding timestamp {calc_time_ms}")
+    candle = keys[idx]
+    age = int(calc_time_ms) - (candle + 60000)
+    if age < 0 or age > max_age_ms:
+        raise RuntimeError(f"Mark-price proxy too stale at {calc_time_ms}: candle={candle} age={age}")
+    return candle, marks[candle], age
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--symbol",required=True,choices=["XRPUSDT","DOGEUSDT","SOLUSDT","LINKUSDT","BNBUSDT"])
@@ -101,11 +122,8 @@ def main():
     with output.open("w",newline="",encoding="utf-8") as f:
         w=csv.writer(f); w.writerow(["symbol","calc_time","funding_interval_hours","funding_rate","mark_price_proxy","mark_price_candle_open_time","proxy_age_ms","proxy_method"])
         for ts,interval,rate in funding:
-            candle=(ts//60000)*60000-60000
-            if candle not in marks: raise RuntimeError(f"No completed 1m mark candle before funding timestamp {ts}")
-            age=ts-(candle+60000)
-            if age<0 or age>120000: raise RuntimeError(f"Mark-price proxy too stale at {ts}: age={age}")
-            w.writerow([a.symbol,ts,str(interval),str(rate),str(marks[candle]),candle,age,"previous_completed_1m_mark_close_proxy"])
+            candle,mark,age=previous_completed_mark_proxy(ts,marks)
+            w.writerow([a.symbol,ts,str(interval),str(rate),str(mark),candle,age,"previous_completed_1m_mark_close_proxy"])
     manifest={
       "protocol":"H002R_RECONSTRUCTED_V2","symbol":a.symbol,"month":a.month,
       "funding_archive":{"url":f_url,"sha256":fd,"bytes":fb,"rows":len(funding),"schema":"PASS"},
