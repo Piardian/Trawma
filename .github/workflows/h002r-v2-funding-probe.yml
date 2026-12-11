@@ -1,0 +1,38 @@
+name: H-002R v2 Funding API Probe
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/probe_h002r_funding.py"
+      - ".github/workflows/h002r-v2-funding-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  funding-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependency
+        run: python -m pip install --disable-pip-version-check requests
+      - name: Probe a small funding window only
+        run: python scripts/probe_h002r_funding.py --symbol SOLUSDT --start 2026-11-01T00:00:00Z --end 2026-11-04T00:00:00Z
+      - name: Upload probe result
+        uses: actions/upload-artifact@v4
+        with:
+          name: h002r-v2-funding-probe
+          path: funding_probe_result.json
+          if-no-files-found: error
+          retention-days: 7
