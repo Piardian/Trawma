@@ -1,0 +1,103 @@
+"""Acquire and reconcile one month's official Binance USD-M funding + mark-price archives.
+
+The archive funding CSV has no settlement markPrice field. For cost reconstruction,
+this script uses the close of the latest fully completed 1m mark-price candle
+strictly before calc_time. This is an explicitly labelled 1m proxy, not the exact
+markPrice field returned by Binance's funding history API.
+"""
+from __future__ import annotations
+import argparse,csv,hashlib,io,json,zipfile
+from datetime import datetime,timezone
+from decimal import Decimal
+from pathlib import Path
+import requests
+
+BASE="https://data.binance.vision/data/futures/um"
+OUT=Path("research_runs/H002R/funding_reconstruction")
+TIMEOUT=90
+
+def fetch_zip(session,url,dest):
+    c=session.get(url+".CHECKSUM",timeout=45); c.raise_for_status()
+    fields=c.text.strip().split()
+    if len(fields)<2 or len(fields[0])!=64: raise RuntimeError(f"Bad checksum sidecar: {url}")
+    r=session.get(url,timeout=TIMEOUT); r.raise_for_status()
+    digest=hashlib.sha256(r.content).hexdigest()
+    if digest!=fields[0].lower(): raise RuntimeError(f"SHA256 mismatch: {url}")
+    dest.write_bytes(r.content)
+    z=zipfile.ZipFile(io.BytesIO(r.content)); names=z.namelist()
+    if len(names)!=1: raise RuntimeError(f"Expected one CSV member in {url}, got {names}")
+    return z,names[0],digest,len(r.content)
+
+def month_bounds(month):
+    y,m=map(int,month.split("-"))
+    start=int(datetime(y,m,1,tzinfo=timezone.utc).timestamp()*1000)
+    if m==12: end=int(datetime(y+1,1,1,tzinfo=timezone.utc).timestamp()*1000)
+    else: end=int(datetime(y,m+1,1,tzinfo=timezone.utc).timestamp()*1000)
+    return start,end
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--symbol",required=True,choices=["XRPUSDT","DOGEUSDT","SOLUSDT","LINKUSDT","BNBUSDT"])
+    ap.add_argument("--month",required=True)
+    a=ap.parse_args(); start,end=month_bounds(a.month)
+    session=requests.Session(); session.headers["User-Agent"]="H002R-Funding-Reconstruction/2.0"
+    fund_name=f"{a.symbol}-fundingRate-{a.month}.zip"
+    mark_name=f"{a.symbol}-1m-{a.month}.zip"
+    f_url=f"{BASE}/monthly/fundingRate/{a.symbol}/{fund_name}"
+    m_url=f"{BASE}/monthly/markPriceKlines/{a.symbol}/1m/{mark_name}"
+    out=OUT/a.symbol/a.month; out.mkdir(parents=True,exist_ok=True)
+    fzip,fn,fd,fb=fetch_zip(session,f_url,out/fund_name)
+    mzip,mn,md,mb=fetch_zip(session,m_url,out/mark_name)
+
+    with fzip.open(fn) as raw:
+        reader=csv.DictReader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
+        expected={"calc_time","funding_interval_hours","last_funding_rate"}
+        if set(reader.fieldnames or [])!=expected: raise RuntimeError(f"Unexpected funding columns: {reader.fieldnames}")
+        funding=[]
+        for row in reader:
+            ts=int(row["calc_time"]); interval=Decimal(row["funding_interval_hours"]); rate=Decimal(row["last_funding_rate"])
+            if not start<=ts<end or interval<=0: raise RuntimeError(f"Invalid funding row: {row}")
+            funding.append((ts,interval,rate))
+    if not funding: raise RuntimeError("Funding archive empty")
+    funding.sort()
+    if len({x[0] for x in funding})!=len(funding): raise RuntimeError("Duplicate funding timestamps")
+    for prev,cur in zip(funding,funding[1:]):
+        expected_ms=int(prev[1]*Decimal(3600000))
+        if abs((cur[0]-prev[0])-expected_ms)>120000:
+            raise RuntimeError(f"Funding cadence gap/shift: {prev} -> {cur}")
+
+    with mzip.open(mn) as raw:
+        reader=csv.reader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
+        header=next(reader,None)
+        want=["open_time","open","high","low","close","volume","close_time","quote_volume","count","taker_buy_volume","taker_buy_quote_volume","ignore"]
+        if header!=want: raise RuntimeError(f"Unexpected mark-price columns: {header}")
+        marks={}
+        previous=None
+        for row in reader:
+            if len(row)!=12: raise RuntimeError(f"Malformed mark-price row: {row}")
+            ts=int(row[0]); close=Decimal(row[4])
+            if not start<=ts<end or close<=0: raise RuntimeError(f"Invalid mark-price row: {row}")
+            if previous is not None and ts<=previous: raise RuntimeError("Mark-price timestamps not strictly increasing")
+            previous=ts; marks[ts]=close
+
+    output=out/"funding_cost_inputs.csv"
+    with output.open("w",newline="",encoding="utf-8") as f:
+        w=csv.writer(f); w.writerow(["symbol","calc_time","funding_interval_hours","funding_rate","mark_price_proxy","mark_price_candle_open_time","proxy_age_ms","proxy_method"])
+        for ts,interval,rate in funding:
+            candle=((ts-1)//60000)*60000
+            if candle not in marks: raise RuntimeError(f"No completed 1m mark candle before funding timestamp {ts}")
+            age=ts-(candle+60000)
+            if age<0 or age>120000: raise RuntimeError(f"Mark-price proxy too stale at {ts}: age={age}")
+            w.writerow([a.symbol,ts,str(interval),str(rate),str(marks[candle]),candle,age,"previous_completed_1m_mark_close_proxy"])
+    manifest={
+      "protocol":"H002R_RECONSTRUCTED_V2","symbol":a.symbol,"month":a.month,
+      "funding_archive":{"url":f_url,"sha256":fd,"bytes":fb,"rows":len(funding),"schema":"PASS"},
+      "mark_price_archive":{"url":m_url,"sha256":md,"bytes":mb,"rows":len(marks),"schema":"PASS"},
+      "funding_cadence_check":"PASS_WITHIN_MONTH","mark_proxy_match":"PASS",
+      "mark_price_proxy":"previous completed 1m mark-price candle close strictly before calc_time",
+      "exact_settlement_mark_price":"NOT_AVAILABLE_IN_MONTHLY_FUNDING_CSV",
+      "status":"PASS_WITH_APPROXIMATE_MARK_PRICE_PROXY"
+    }
+    (out/"manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    print(json.dumps(manifest,indent=2))
+if __name__=="__main__": main()
