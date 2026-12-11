@@ -279,7 +279,7 @@ def main():
 
     funding_count = funding_for_year(session, symbol, year, target / "funding.csv")
     manifest["funding_rows"] = funding_count
-    manifest["status"] = "PASS"
+    manifest["status"] = "PASS_WITH_PROFILE_GAPS" if manifest["profile_blocked_days"] else "PASS"
     manifest["outputs"] = {
         "m15_flow": {"path": str(m15_path), "sha256": sha256_file(m15_path), "bytes": m15_path.stat().st_size},
         "daily_profile": {"path": str(profile_path), "sha256": sha256_file(profile_path), "bytes": profile_path.stat().st_size},
