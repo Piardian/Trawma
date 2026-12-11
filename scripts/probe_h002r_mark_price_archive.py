@@ -22,13 +22,13 @@ def main():
  if len(names)!=1: raise RuntimeError(f"Unexpected archive members: {names}")
  with z.open(names[0]) as raw:
   reader=csv.reader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
-  first=next(reader,None)
-  if not first: raise RuntimeError("Empty archive")
-  rows=[first]
-  rows.extend(row for _,row in zip(range(2),reader))
-  if len(first)<5 or not first[0].strip().isdigit():
-   raise RuntimeError(f"Unexpected mark-price kline row: {first}")
- out={"probe":"H002R_V2_MARK_PRICE_ARCHIVE","symbol":a.symbol,"month":a.month,"url":url,"http_status":zr.status_code,"checksum_status":"PASS","sha256":digest,"bytes":len(zr.content),"csv_member":names[0],"sample_rows":rows,"schema":"PASS","mark_price_mapping":"NOT_YET_FROZEN"}
+  header=next(reader,None)
+  if header != ["open_time","open","high","low","close","volume","close_time","quote_volume","count","taker_buy_volume","taker_buy_quote_volume","ignore"]:
+   raise RuntimeError(f"Unexpected mark-price kline header: {header}")
+  rows=[row for _,row in zip(range(3),reader)]
+  if not rows or any(len(row)<12 or not row[0].isdigit() for row in rows):
+   raise RuntimeError(f"Unexpected mark-price kline sample rows: {rows}")
+ out={"probe":"H002R_V2_MARK_PRICE_ARCHIVE","symbol":a.symbol,"month":a.month,"url":url,"http_status":zr.status_code,"checksum_status":"PASS","sha256":digest,"bytes":len(zr.content),"csv_member":names[0],"header":header,"sample_rows":rows,"schema":"PASS","mark_price_mapping":"NOT_YET_FROZEN"}
  Path("mark_price_archive_probe_result.json").write_text(json.dumps(out,indent=2),encoding="utf-8")
  print(json.dumps(out,indent=2))
 if __name__=="__main__": main()
