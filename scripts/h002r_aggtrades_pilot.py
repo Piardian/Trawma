@@ -199,7 +199,33 @@ def main():
                                        "official_kline": str(expected), "abs_diff": str(diff), "tolerance": str(tol)})
             reconciled += 1
         if mismatches:
-            raise RuntimeError("M15 aggTrades/kline reconciliation failed: " + json.dumps(mismatches[:10]))
+            # Diagnostic only: determine whether discrepancies are isolated to
+            # bar boundaries or persist after aggregating adjacent M15 bars.
+            diagnostics = []
+            bad_ts = sorted({int(x["open_time"]) for x in mismatches})
+            for ts in bad_ts[:20]:
+                detail = {"open_time": ts, "bars": []}
+                for bts in (ts - BAR_MS, ts, ts + BAR_MS):
+                    kk = klines.get(bts)
+                    ff = flow.get(bts, {"volume": Decimal(0), "taker_buy": Decimal(0), "delta": Decimal(0), "count": 0})
+                    if kk:
+                        detail["bars"].append({
+                            "open_time": bts,
+                            "kline_volume": str(kk["volume"]),
+                            "agg_volume": str(ff["volume"]),
+                            "kline_taker_buy": str(kk["taker_buy_base"]),
+                            "agg_taker_buy": str(ff["taker_buy"]),
+                            "trade_count": ff["count"],
+                        })
+                # Pair/hour sums help distinguish boundary allocation from missing data.
+                pair = [ts, ts + BAR_MS]
+                detail["pair_sum"] = {
+                    "kline_volume": str(sum((klines[x]["volume"] for x in pair if x in klines), Decimal(0))),
+                    "agg_volume": str(sum((flow.get(x, {}).get("volume", Decimal(0)) for x in pair), Decimal(0))),
+                }
+                diagnostics.append(detail)
+            raise RuntimeError("M15 aggTrades/kline reconciliation failed; boundary diagnostics=" +
+                               json.dumps(diagnostics) + "; mismatches=" + json.dumps(mismatches[:30]))
 
         # Exact-observed-price daily profiles; the 2023-12-31 profile warms up Jan 1.
         profile_rows = []
