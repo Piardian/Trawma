@@ -26,7 +26,7 @@ from pathlib import Path
 
 import requests
 
-from scripts.acquire_h002r_funding_archive import fetch_zip, read_mark_archive, previous_month, previous_completed_mark_proxy
+from scripts.acquire_h002r_funding_archive import fetch_zip, read_mark_archive, previous_month, previous_completed_mark_proxy, patch_missing_mark_days
 
 BASE = "https://data.binance.vision"
 API = "https://fapi.binance.com"  # funding history only; exchangeInfo is no longer called here
@@ -145,6 +145,9 @@ def funding_for_year(session: requests.Session, symbol: str, year: int, out_path
                 raise RuntimeError(f"Duplicate funding timestamps {symbol} {month}")
             marks=read_mark_archive(pzip,pn)
             current_marks=read_mark_archive(mzip,mn)
+            if not current_marks:
+                raise RuntimeError(f"Empty monthly mark-price archive {symbol} {month}")
+            daily_patches=patch_missing_mark_days(session,symbol,month,current_marks,tmp)
             marks.update(current_marks)
             for ts,interval,rate in month_rows:
                 candle,mark,age=previous_completed_mark_proxy(ts,marks)
@@ -154,6 +157,7 @@ def funding_for_year(session: requests.Session, symbol: str, year: int, out_path
                 "funding_sha256":fd,"funding_bytes":fb,
                 "mark_sha256":md,"mark_bytes":mb,
                 "prior_mark_sha256":pd,"prior_mark_bytes":pb,
+                "daily_mark_price_patches":daily_patches,
                 "status":"PASS_WITH_APPROXIMATE_MARK_PRICE_PROXY"
             })
 
