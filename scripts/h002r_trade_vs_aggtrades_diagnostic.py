@@ -31,7 +31,7 @@ def rows(path):
             rd=csv.reader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline=""))
             first=next(rd,None)
             if first is None: return
-            if first[0].strip().lower() in {"agg_trade_id","trade_id","open_time"}: yield from rd
+            if first[0].strip().lower() in {"agg_trade_id","trade_id","open_time","id"}: yield from rd
             else: yield first; yield from rd
 
 def main():
