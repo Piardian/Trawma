@@ -41,11 +41,13 @@ class FundingArchiveTests(unittest.TestCase):
     def test_daily_archive_preserves_sparse_gap_for_proxy_age_gate(self):
         start=0
         daily={ts:Decimal("10") for ts in range(start,start+86400000,60000)}
-        daily.pop(60000)
+        daily.pop(120000)
+        daily.pop(180000)
         merged=merge_daily_mark_rows({},daily,start)
-        self.assertNotIn(60000,merged)
+        self.assertNotIn(120000,merged)
+        self.assertNotIn(180000,merged)
         with self.assertRaises(RuntimeError):
-            previous_completed_mark_proxy(180000,merged,max_age_ms=120000)
+            previous_completed_mark_proxy(240001,merged,max_age_ms=120000)
 
     def test_daily_archive_rejects_conflicting_overlap(self):
         start=0
