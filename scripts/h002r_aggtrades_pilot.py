@@ -19,7 +19,7 @@ from pathlib import Path
 
 import requests
 
-from scripts.h002r_value_area import build_value_area
+from h002r_value_area import build_value_area
 
 BASE = "https://data.binance.vision/data/futures/um"
 OUT = Path("research_runs/H002R/aggtrades_pilot")
