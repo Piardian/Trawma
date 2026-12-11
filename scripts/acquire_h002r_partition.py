@@ -26,7 +26,7 @@ from pathlib import Path
 
 import requests
 
-from scripts.acquire_h002r_funding_archive import fetch_zip, read_mark_archive, previous_month
+from scripts.acquire_h002r_funding_archive import fetch_zip, read_mark_archive, previous_month, previous_completed_mark_proxy
 
 BASE = "https://data.binance.vision"
 API = "https://fapi.binance.com"  # funding history only; exchangeInfo is no longer called here
@@ -147,13 +147,8 @@ def funding_for_year(session: requests.Session, symbol: str, year: int, out_path
             current_marks=read_mark_archive(mzip,mn)
             marks.update(current_marks)
             for ts,interval,rate in month_rows:
-                candle=(ts//60000)*60000-60000
-                if candle not in marks:
-                    raise RuntimeError(f"Missing prior completed mark candle {symbol} {month} {ts}")
-                age=ts-(candle+60000)
-                if age<0 or age>120000:
-                    raise RuntimeError(f"Stale mark proxy {symbol} {month} {ts} age={age}")
-                all_rows.append((ts,interval,rate,marks[candle],candle,age,month))
+                candle,mark,age=previous_completed_mark_proxy(ts,marks)
+                all_rows.append((ts,interval,rate,mark,candle,age,month))
             archive_manifests.append({
                 "month":month,"funding_rows":len(month_rows),
                 "funding_sha256":fd,"funding_bytes":fb,
