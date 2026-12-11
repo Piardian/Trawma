@@ -1,0 +1,28 @@
+name: H-002R v2 Funding Archive Unit Tests
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/acquire_h002r_funding_archive.py"
+      - "scripts/acquire_h002r_partition.py"
+      - "tests/test_h002r_funding_archive.py"
+      - ".github/workflows/h002r-v2-funding-unit-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - run: python -m unittest tests.test_h002r_funding_archive -v
