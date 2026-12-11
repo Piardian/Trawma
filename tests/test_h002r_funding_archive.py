@@ -38,12 +38,14 @@ class FundingArchiveTests(unittest.TestCase):
         self.assertEqual(len(merged),1441)
         self.assertEqual(merged[0],Decimal("10"))
 
-    def test_daily_archive_rejects_missing_minute(self):
+    def test_daily_archive_preserves_sparse_gap_for_proxy_age_gate(self):
         start=0
         daily={ts:Decimal("10") for ts in range(start,start+86400000,60000)}
         daily.pop(60000)
+        merged=merge_daily_mark_rows({},daily,start)
+        self.assertNotIn(60000,merged)
         with self.assertRaises(RuntimeError):
-            merge_daily_mark_rows({},daily,start)
+            previous_completed_mark_proxy(180000,merged,max_age_ms=120000)
 
     def test_daily_archive_rejects_conflicting_overlap(self):
         start=0
