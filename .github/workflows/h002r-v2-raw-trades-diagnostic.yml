@@ -1,0 +1,25 @@
+name: H-002R v2 SOLUSDT raw trades diagnostic
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/h002r_trade_vs_aggtrades_diagnostic.py"
+      - ".github/workflows/h002r-v2-raw-trades-diagnostic.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  raw-trades-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Compare raw trades, aggTrades and official M15 klines
+        run: python scripts/h002r_trade_vs_aggtrades_diagnostic.py --symbol SOLUSDT --day 2024-01-01
