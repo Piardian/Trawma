@@ -1,0 +1,65 @@
+name: H-002R v2 June 2026 Mark-Price Gap Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        symbol: [XRPUSDT, DOGEUSDT, SOLUSDT, LINKUSDT, BNBUSDT]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Audit June 2026 mark-price minute continuity and funding event mapping
+        env:
+          SYMBOL: ${{ matrix.symbol }}
+        run: |
+          python - <<'PY'
+          import csv,io,json,os,zipfile,hashlib
+          from pathlib import Path
+          from datetime import datetime,timezone
+          from scripts.acquire_h002r_funding_archive import fetch_zip,read_mark_archive
+          import requests
+          s=os.environ["SYMBOL"]; month="2026-06"
+          sess=requests.Session(); sess.headers["User-Agent"]="H002R-June2026-MarkGap-Audit/1.0"
+          base="https://data.binance.vision/data/futures/um"
+          p=Path("audit")/s; p.mkdir(parents=True,exist_ok=True)
+          fz,fn,fd,fb=fetch_zip(sess,f"{base}/monthly/fundingRate/{s}/{s}-fundingRate-{month}.zip",p/"funding.zip")
+          mz,mn,md,mb=fetch_zip(sess,f"{base}/monthly/markPriceKlines/{s}/1m/{s}-1m-{month}.zip",p/"mark.zip")
+          marks=read_mark_archive(mz,mn); keys=sorted(marks)
+          gaps=[(b-a) for a,b in zip(keys,keys[1:])]
+          with fz.open(fn) as raw:
+            rows=list(csv.DictReader(io.TextIOWrapper(raw,encoding="utf-8-sig",newline="")))
+          events=[]
+          for row in rows:
+            ts=int(row["calc_time"]); candle=(ts//60000)*60000-60000
+            prev=max((k for k in keys if k<=candle),default=None)
+            age=None if prev is None else ts-(prev+60000)
+            events.append({"fundingTime":ts,"utc":datetime.fromtimestamp(ts/1000,timezone.utc).isoformat(),
+                           "exact_previous_minute_present":candle in marks,"nearest_prior_candle":prev,
+                           "proxy_age_ms":age,"funding_rate":row["last_funding_rate"]})
+          result={"symbol":s,"month":month,"mark_rows":len(keys),"funding_rows":len(rows),
+                  "max_mark_gap_ms":max(gaps) if gaps else None,
+                  "max_mark_gap_hours":(max(gaps)/3600000) if gaps else None,
+                  "funding_events_over_120s_proxy_age":[e for e in events if e["proxy_age_ms"] is None or e["proxy_age_ms"]>120000],
+                  "mark_sha256":md,"funding_sha256":fd}
+          (p/"audit.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h002r-june-2026-mark-gap-${{ matrix.symbol }}
+          path: audit/${{ matrix.symbol }}/audit.json
+          if-no-files-found: error
