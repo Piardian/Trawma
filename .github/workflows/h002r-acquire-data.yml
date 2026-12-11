@@ -1,0 +1,42 @@
+name: H-002R Partitioned Data Acquisition
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        symbol: [XRPUSDT, DOGEUSDT, SOLUSDT, LINKUSDT, BNBUSDT]
+        year: [2024, 2025, 2026]
+    steps:
+      - name: Checkout frozen research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependency
+        run: python -m pip install --disable-pip-version-check requests
+
+      - name: Acquire and reconcile partition
+        run: python scripts/acquire_h002r_partition.py --symbol ${{ matrix.symbol }} --year ${{ matrix.year }}
+
+      - name: Upload derived partition
+        uses: actions/upload-artifact@v4
+        with:
+          name: h002r-${{ matrix.symbol }}-${{ matrix.year }}
+          path: research_runs/H002R/acquired/${{ matrix.symbol }}/${{ matrix.year }}/
+          if-no-files-found: error
+          retention-days: 14
