@@ -1,0 +1,34 @@
+name: H-002R v2 Official Funding Archive Probe
+
+on:
+  push:
+    branches:
+      - research/h002-cvd-value-area-2024-2026
+    paths:
+      - "scripts/probe_h002r_funding_archive.py"
+      - ".github/workflows/h002r-v2-funding-archive-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/h002-cvd-value-area-2024-2026
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check requests
+      - name: Probe one official monthly funding archive
+        run: python scripts/probe_h002r_funding_archive.py --symbol SOLUSDT --month 2026-11
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h002r-v2-funding-archive-probe
+          path: funding_archive_probe_result.json
+          if-no-files-found: error
+          retention-days: 7
